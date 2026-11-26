@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- YouTube Data API calls; the network-state permission is required by the job's network constraint. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="BudsLike"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+
+        <!--
+            Deliberately has no LAUNCHER entry, so the app shows no icon among the other apps.
+            APPLICATION_PREFERENCES lets system settings link to this screen from the app's page.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SoundSettingsActivity"
+            android:exported="false"
+            android:label="효과음 설정" />
+
+        <!--
+            Entry point for the Buds pinch-and-hold gesture. Both filters are required
+            (verified on One UI 9.0 with Buds3 Pro):
+            - ASSIST makes this app selectable as the default digital assistant app. The Buds
+              plugin (com.samsung.accessory.paranmgr) targets whichever app holds that role.
+            - VOICE_COMMAND is the intent the plugin then starts explicitly on this activity.
+        -->
+        <activity
+            android:name=".TriggerActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:taskAffinity="app.budslike.trigger"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Notification access is the gate for reading other apps' media sessions. -->
+        <service
+            android:name=".MediaListenerService"
+            android:exported="true"
+            android:label="BudsLike"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".PlaylistJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>
