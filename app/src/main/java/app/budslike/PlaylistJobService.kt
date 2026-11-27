@@ -36,24 +36,29 @@ class PlaylistJobService : JobService() {
         val durationMs = extras.getLong(EXTRA_DURATION_MS)
         try {
             val playlistId = Settings.playlistId(this) ?: return
-            val token = GoogleAuth.accessTokenBlocking(this)
-            if (token == null) {
-                fail("구글 로그인이 필요함", title)
+            val session = YouTubeSession.load(this)
+            if (session == null) {
+                fail("YouTube 로그인이 필요함", title)
                 return
             }
-            val api = YouTubeApi(token)
+            val api = InnerTube(session)
             val videoId = resolveVideoId(api, title, channel, durationMs)
             if (videoId == null) {
                 fail("영상을 특정하지 못함", title)
                 return
             }
-            if (api.playlistContains(playlistId, videoId)) {
+            val alreadyThere = api.playlistsFor(videoId).firstOrNull { it.id == playlistId }?.containsVideo == true
+            if (alreadyThere) {
                 Settings.setLastResult(this, "좋아요 + 재생목록에 이미 있음: $title")
             } else {
                 api.addToPlaylist(playlistId, videoId)
                 Settings.setLastResult(this, "좋아요 + 재생목록 추가: $title")
             }
             Feedback.addedToPlaylist(this)
+        } catch (e: ApiException) {
+            Log.w(TAG, "playlist add failed", e)
+            val reason = if (e.code == 401 || e.code == 403) "YouTube 로그인이 만료됨" else e.message.orEmpty()
+            fail(reason, title)
         } catch (e: Exception) {
             Log.w(TAG, "playlist add failed", e)
             fail("${e.javaClass.simpleName}: ${e.message}", title)
@@ -61,36 +66,49 @@ class PlaylistJobService : JobService() {
     }
 
     /**
-     * The media session carries no video ID, so the video is found by search. A result is only
-     * accepted when its channel and duration both match what is playing; adding nothing is better
-     * than adding the wrong upload.
-     *
-     * (Reading the liked-videos playlist right after the like was tried and does not work: the
-     * API's copy of that list lags far behind.)
+     * The media session carries no video ID, so it has to be looked up:
+     * 1. The watch history, whose newest entries include the video being played. This is exact.
+     * 2. If it is not there (history paused, another account), a search. Search cannot find
+     *    every video (new uploads may be missing), which is why it is only the fallback. A
+     *    result is accepted only when channel and duration match: adding nothing beats adding
+     *    the wrong upload.
      */
-    private fun resolveVideoId(api: YouTubeApi, title: String, channel: String, durationMs: Long): String? {
-        if (channel.isEmpty() || durationMs <= 0) return null
+    private fun resolveVideoId(api: InnerTube, title: String, channel: String, durationMs: Long): String? {
         val cacheKey = "${normalize(title)}|${normalize(channel)}|${durationMs / 1000}"
         VideoIdCache.get(this, cacheKey)?.let { return it }
 
-        // Title alone is the retry for when the channel name in the query throws the search off.
-        for (query in listOf("$title $channel", title)) {
-            val candidates = api.videos(api.searchVideoIds(query, SEARCH_RESULTS))
-            val matches = candidates.filter {
-                sameChannel(it.channel, channel) && abs(it.durationMs - durationMs) <= DURATION_TOLERANCE_MS
-            }
-            val match = matches.firstOrNull { sameText(it.title, title) } ?: matches.firstOrNull()
-            if (match != null) {
-                VideoIdCache.put(this, cacheKey, match.id)
-                return match.id
-            }
+        val match = api.history().take(HISTORY_DEPTH).firstOrNull { sameText(it.title, title) }
+            ?: fromSearch(api, title, channel, durationMs)
+        if (match != null) VideoIdCache.put(this, cacheKey, match.id)
+        return match?.id
+    }
+
+    private fun fromSearch(api: InnerTube, title: String, channel: String, durationMs: Long): InnerTube.Video? {
+        if (channel.isEmpty() || durationMs <= 0) return null
+        // The title alone first. Adding the channel name can hurt: a name like "cat_tunes" turns
+        // into ordinary words and pulls in unrelated videos. It is the retry for generic titles.
+        for (query in listOf(searchQuery(title), searchQuery(title, channel))) {
+            val candidates = plausible(api.search(query), channel, durationMs)
+            Log.d(TAG, "search: plausible=${candidates.size}")
+            (candidates.firstOrNull { sameText(it.title, title) } ?: candidates.firstOrNull())?.let { return it }
         }
         return null
     }
 
+    /**
+     * Keeps only letters and digits (of any script). Punctuation such as 《》 , ! ( ) in a title
+     * makes YouTube search return nothing at all, while the same words without it are found.
+     */
+    private fun searchQuery(vararg parts: String): String =
+        parts.joinToString(" ").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** Search results that are the playing video as far as channel and duration can tell. */
+    private fun plausible(results: List<InnerTube.Video>, channel: String, durationMs: Long): List<InnerTube.Video> =
+        results.filter { sameChannel(it.channel, channel) && abs(it.durationMs - durationMs) <= DURATION_TOLERANCE_MS }
+
     /** Auto-generated music channels are named "Artist - Topic" while the player shows "Artist". */
-    private fun sameChannel(apiChannel: String, playing: String): Boolean =
-        sameText(apiChannel, playing) || sameText(apiChannel, "$playing - Topic")
+    private fun sameChannel(found: String, playing: String): Boolean =
+        sameText(found, playing) || sameText(found, "$playing - Topic")
 
     private fun sameText(a: String, b: String): Boolean = normalize(a) == normalize(b)
 
@@ -107,7 +125,7 @@ class PlaylistJobService : JobService() {
         private const val EXTRA_CHANNEL = "channel"
         private const val EXTRA_DURATION_MS = "duration_ms"
         private const val DURATION_TOLERANCE_MS = 2_000L
-        private const val SEARCH_RESULTS = 8
+        private const val HISTORY_DEPTH = 5
 
         fun schedule(context: Context, title: String, channel: String, durationMs: Long) {
             val extras = PersistableBundle().apply {

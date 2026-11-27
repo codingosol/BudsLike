@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Development builds install side by side with the release app (see applicationIdSuffix) and,
+    unlike it, get a launcher icon so the settings screen is one tap away while testing.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Exported so that `adb shell am broadcast` can reach it; exists in debug builds only. -->
+        <receiver
+            android:name=".DebugProbeReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

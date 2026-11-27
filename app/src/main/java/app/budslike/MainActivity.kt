@@ -12,13 +12,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.ApiException as GmsApiException
 import kotlin.concurrent.thread
 
 /**
- * Setup screen: permissions, Google account, playlist choice. The app has no launcher icon;
- * this opens from the app's page in system settings.
+ * Setup screen: permissions, YouTube login, playlist choice, sounds. The app has no launcher
+ * icon; this opens from the app's page in system settings.
  */
 class MainActivity : Activity() {
 
@@ -45,8 +43,13 @@ class MainActivity : Activity() {
             addView(button("알림 접근 권한 설정 열기") {
                 startActivity(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             })
-            addView(button("구글 계정 선택 / 변경") {
-                startActivityForResult(GoogleAuth.chooseAccountIntent(), REQUEST_CHOOSE_ACCOUNT)
+            addView(button("YouTube 로그인") {
+                startActivityForResult(Intent(this@MainActivity, LoginActivity::class.java), REQUEST_LOGIN)
+            })
+            addView(button("로그아웃") {
+                YouTubeSession.clear(this@MainActivity)
+                Settings.clearPlaylist(this@MainActivity)
+                refresh("로그아웃했습니다.")
             })
             addView(button("재생목록 선택") { choosePlaylist() })
             addView(button("효과음 설정") {
@@ -81,47 +84,23 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun signIn() {
-        GoogleAuth.authorize(this)
-            .addOnSuccessListener { result ->
-                val pendingIntent = result.pendingIntent
-                if (result.hasResolution() && pendingIntent != null) {
-                    startIntentSenderForResult(pendingIntent.intentSender, REQUEST_AUTHORIZE, null, 0, 0, 0)
-                } else {
-                    refresh("구글 로그인 완료")
-                }
-            }
-            .addOnFailureListener { showError("구글 로그인 실패", it) }
-    }
-
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CHOOSE_ACCOUNT) {
-            val name = GoogleAuth.accountNameFrom(data) ?: return
-            Settings.setAccount(this, name)
-            signIn()
-            return
-        }
-        if (requestCode != REQUEST_AUTHORIZE) return
-        try {
-            val result = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
-            refresh(if (result.accessToken != null) "구글 로그인 완료" else "구글 로그인: 토큰을 받지 못함")
-        } catch (e: GmsApiException) {
-            showError("구글 로그인 실패 (코드 ${e.statusCode})", e)
-        }
+        if (requestCode != REQUEST_LOGIN) return
+        refresh(if (resultCode == RESULT_OK) "YouTube 로그인 완료" else "YouTube 로그인이 완료되지 않았습니다.")
     }
 
     private fun choosePlaylist() {
+        val session = YouTubeSession.load(this)
+        if (session == null) {
+            refresh("먼저 YouTube 로그인을 해주세요.")
+            return
+        }
         refresh("재생목록을 불러오는 중…")
         thread(name = "playlists") {
             try {
-                val token = GoogleAuth.accessTokenBlocking(this)
-                if (token == null) {
-                    runOnUiThread { refresh("먼저 구글 계정을 선택해 로그인해 주세요.") }
-                    return@thread
-                }
-                val playlists = YouTubeApi(token).myPlaylists()
+                val playlists = InnerTube(session).playlistsFor(ANY_VIDEO_ID)
                 runOnUiThread { showPlaylistDialog(playlists) }
             } catch (e: Exception) {
                 runOnUiThread { showError("재생목록을 불러오지 못함", e) }
@@ -129,9 +108,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showPlaylistDialog(playlists: List<YouTubeApi.Playlist>) {
+    private fun showPlaylistDialog(playlists: List<InnerTube.Playlist>) {
         if (playlists.isEmpty()) {
-            refresh("이 계정에 만든 재생목록이 없습니다. YouTube에서 먼저 만들어 주세요.")
+            refresh("재생목록을 찾지 못했습니다.")
             return
         }
         refresh()
@@ -154,7 +133,7 @@ class MainActivity : Activity() {
         statusView.text = buildString {
             if (message != null) appendLine(message).appendLine()
             appendLine("알림 접근 권한: " + if (MediaProbe.hasNotificationAccess(this@MainActivity)) "허용됨" else "없음")
-            appendLine("구글 계정: " + (Settings.accountName(this@MainActivity) ?: "선택 안 함"))
+            appendLine("YouTube 로그인: " + if (YouTubeSession.isLoggedIn(this@MainActivity)) "됨" else "안 됨")
             appendLine("재생목록: " + (Settings.playlistTitle(this@MainActivity) ?: "선택 안 함 (좋아요만 수행)"))
             appendLine()
             appendLine("최근 결과: " + (Settings.lastResult(this@MainActivity) ?: "없음"))
@@ -163,15 +142,20 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TAG = "BudsLike"
-        const val REQUEST_AUTHORIZE = 1
-        const val REQUEST_CHOOSE_ACCOUNT = 2
+        const val REQUEST_LOGIN = 1
+
+        /**
+         * The playlist list comes from the "Save to playlist" call, which needs some video to ask
+         * about. Any public video works; this is the first video ever uploaded to YouTube.
+         */
+        const val ANY_VIDEO_ID = "jNQXAC9IVRw"
 
         val GUIDE = """
             설정 방법
             1. 설정 → 애플리케이션 → 기본 앱 선택 → 디지털 어시스턴트 앱 → 이 앱
             2. 설정 → Buds3 Pro → 이어버드 컨트롤 → 핀치 앤 홀드 → 디지털 어시스턴트
             3. 알림 접근 권한 허용 (재생 중인 영상을 읽는 데 필요)
-            4. 구글 계정 선택 후 재생목록 선택 (선택하지 않으면 좋아요만 수행)
+            4. YouTube 로그인 후 재생목록 선택 (선택하지 않으면 좋아요만 수행)
 
             핀치 앤 홀드 결과는 소리로 알려줍니다 (좋아요 완료 / 재생목록 추가 완료 / 실패).
             각 소리는 '효과음 설정'에서 듣고 바꿀 수 있습니다.

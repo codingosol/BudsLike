@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- YouTube Data API calls; the network-state permission is required by the job's network constraint. -->
+    <!-- Playlist calls to YouTube; the network-state permission is required by the job's network constraint. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
         android:icon="@android:drawable/sym_def_app_icon"
-        android:label="BudsLike"
+        android:label="${appLabel}"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
         <!--
@@ -29,6 +29,11 @@
             android:exported="false"
             android:label="효과음 설정" />
 
+        <activity
+            android:name=".LoginActivity"
+            android:exported="false"
+            android:label="YouTube 로그인" />
+
         <!--
             Entry point for the Buds pinch-and-hold gesture. Both filters are required
             (verified on One UI 9.0 with Buds3 Pro):
@@ -42,7 +47,7 @@
             android:exported="true"
             android:noHistory="true"
             android:showWhenLocked="true"
-            android:taskAffinity="app.budslike.trigger"
+            android:taskAffinity="${applicationId}.trigger"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.VOICE_COMMAND" />
@@ -58,7 +63,7 @@
         <service
             android:name=".MediaListenerService"
             android:exported="true"
-            android:label="BudsLike"
+            android:label="${appLabel}"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
