@@ -12,6 +12,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
@@ -34,6 +37,7 @@ class MainActivity : Activity() {
         statusView = TextView(this).apply {
             textSize = 14f
             setTextIsSelectable(true)
+            setPadding(0, pad, 0, 0)
         }
 
         val column = LinearLayout(this).apply {
@@ -82,6 +86,10 @@ class MainActivity : Activity() {
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = (BUTTON_GAP_DP * resources.displayMetrics.density).toInt() }
     }
 
     @Deprecated("Deprecated in Java")
@@ -133,16 +141,23 @@ class MainActivity : Activity() {
         statusView.text = buildString {
             if (message != null) appendLine(message).appendLine()
             appendLine("알림 접근 권한: " + if (MediaProbe.hasNotificationAccess(this@MainActivity)) "허용됨" else "없음")
-            appendLine("YouTube 로그인: " + if (YouTubeSession.isLoggedIn(this@MainActivity)) "됨" else "안 됨")
+            appendLine("YouTube 로그인: " + loginStatus())
             appendLine("재생목록: " + (Settings.playlistTitle(this@MainActivity) ?: "선택 안 함 (좋아요만 수행)"))
             appendLine()
             appendLine("최근 결과: " + (Settings.lastResult(this@MainActivity) ?: "없음"))
         }
     }
 
+    private fun loginStatus(): String {
+        if (!YouTubeSession.isLoggedIn(this)) return "안 됨"
+        val since = YouTubeSession.loggedInSince(this) ?: return "됨"
+        return "됨 (" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(since)) + "부터)"
+    }
+
     private companion object {
         const val TAG = "BudsLike"
         const val REQUEST_LOGIN = 1
+        const val BUTTON_GAP_DP = 12
 
         /**
          * The playlist list comes from the "Save to playlist" call, which needs some video to ask

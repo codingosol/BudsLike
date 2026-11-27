@@ -18,12 +18,17 @@ object YouTubeSession {
     private const val PREFS = "session"
     private const val KEY_COOKIE = "cookie"
     private const val KEY_CLIENT_VERSION = "client_version"
+    private const val KEY_LOGIN_TIME = "login_time"
     private const val FALLBACK_CLIENT_VERSION = "2.20250101.00.00"
     private val CLIENT_VERSION_PATTERN = Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"")
 
     class Session(val cookie: String, val clientVersion: String)
 
     fun isLoggedIn(context: Context): Boolean = prefs(context).contains(KEY_COOKIE)
+
+    /** When the current session was captured (epoch millis), to see how long a login lasts. */
+    fun loggedInSince(context: Context): Long? =
+        prefs(context).getLong(KEY_LOGIN_TIME, 0).takeIf { it > 0 }
 
     fun load(context: Context): Session? {
         val prefs = prefs(context)
@@ -42,6 +47,7 @@ object YouTubeSession {
         prefs(context).edit()
             .putString(KEY_COOKIE, SecretStore.encrypt(cookie))
             .putString(KEY_CLIENT_VERSION, version)
+            .putLong(KEY_LOGIN_TIME, System.currentTimeMillis())
             .apply()
         return true
     }

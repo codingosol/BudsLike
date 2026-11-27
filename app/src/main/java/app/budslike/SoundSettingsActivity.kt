@@ -21,6 +21,7 @@ class SoundSettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         title = "효과음 설정"
         val pad = (16 * resources.displayMetrics.density).toInt()
+        val gap = (12 * resources.displayMetrics.density).toInt()
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -43,8 +44,9 @@ class SoundSettingsActivity : Activity() {
             column.addView(current)
             column.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(button("미리 듣기") { Feedback.play(this@SoundSettingsActivity, event) })
-                addView(button("변경") { showChooser(event) })
+                setPadding(0, gap, 0, gap)
+                addView(button("미리 듣기", gap) { Feedback.play(this@SoundSettingsActivity, event) })
+                addView(button("변경", gap) { showChooser(event) })
             })
         }
         setContentView(ScrollView(this).apply {
@@ -59,9 +61,13 @@ class SoundSettingsActivity : Activity() {
         Feedback.stop()
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+    private fun button(label: String, gapAfter: Int, onClick: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { marginEnd = gapAfter }
     }
 
     private fun refresh() {
