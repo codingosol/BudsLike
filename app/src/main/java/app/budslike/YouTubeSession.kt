@@ -8,7 +8,7 @@ import java.net.URL
 /**
  * The signed-in YouTube web session: the login cookie captured by [LoginActivity] and the web
  * client version that goes with it. The cookie grants access to the whole account, so it is
- * stored encrypted and never logged.
+ * stored encrypted, never logged, and only ever sent to [ORIGIN].
  */
 object YouTubeSession {
     const val ORIGIN = "https://www.youtube.com"
@@ -20,6 +20,7 @@ object YouTubeSession {
     private const val KEY_CLIENT_VERSION = "client_version"
     private const val KEY_LOGIN_TIME = "login_time"
     private const val FALLBACK_CLIENT_VERSION = "2.20250101.00.00"
+    private const val MAX_REDIRECTS = 3
     private val CLIENT_VERSION_PATTERN = Regex("\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"")
 
     class Session(val cookie: String, val clientVersion: String)
@@ -55,24 +56,41 @@ object YouTubeSession {
     /** Forgets the session here and in the WebView cookie jar, so the next login starts fresh. */
     fun clear(context: Context) {
         prefs(context).edit().clear().apply()
-        CookieManager.getInstance().apply {
-            removeAllCookies(null)
-            flush()
-        }
+        clearWebViewCookies()
     }
 
+    fun clearWebViewCookies() {
+        val cookies = CookieManager.getInstance()
+        // Removal is asynchronous; flush once it is done so the deletion reaches the disk.
+        cookies.removeAllCookies { cookies.flush() }
+    }
+
+    /**
+     * Redirects are followed by hand and only within the same host. Left to itself the HTTP
+     * stack would carry the Cookie header along to whatever host a redirect points at.
+     */
     private fun fetchHomePage(cookie: String): String {
-        val connection = URL("$ORIGIN/").openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("Cookie", cookie)
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            connection.setRequestProperty("Accept-Language", "en")
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
+        var url = URL("$ORIGIN/")
+        repeat(MAX_REDIRECTS) {
+            val connection = url.openConnection() as HttpURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 20_000
+                connection.setRequestProperty("Cookie", cookie)
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                connection.setRequestProperty("Accept-Language", "en")
+                if (connection.responseCode !in 300..399) {
+                    return connection.inputStream.bufferedReader().use { it.readText() }
+                }
+                val next = URL(url, connection.getHeaderField("Location") ?: return "")
+                if (next.protocol != "https" || next.host != url.host) return ""
+                url = next
+            } finally {
+                connection.disconnect()
+            }
         }
+        return ""
     }
 
     private fun prefs(context: Context) =

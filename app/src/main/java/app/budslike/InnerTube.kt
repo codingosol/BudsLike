@@ -110,6 +110,8 @@ class InnerTube(private val session: YouTubeSession.Session) {
             .openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
+            // Never follow a redirect: it could carry the session cookie to another host.
+            connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
             connection.doOutput = true

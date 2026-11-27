@@ -30,6 +30,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val pad = (16 * resources.displayMetrics.density).toInt()
 
+        // A login made with a version before 1.1.1 left an unencrypted copy of the session
+        // cookie in the WebView's own store. The encrypted copy is the one in use, so drop it.
+        if (YouTubeSession.isLoggedIn(this)) YouTubeSession.clearWebViewCookies()
+
         val guide = TextView(this).apply {
             text = GUIDE
             textSize = 14f

@@ -2,8 +2,10 @@ package app.budslike
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlin.concurrent.thread
@@ -33,9 +35,9 @@ class LoginActivity : Activity() {
             settings.userAgentString = settings.userAgentString.replace("; wv", "")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (url.startsWith("https://www.youtube.com") || url.startsWith("https://m.youtube.com")) {
-                        captureSession()
-                    }
+                    // Compare the parsed host: a prefix check would also accept
+                    // "https://www.youtube.com.example.org".
+                    if (Uri.parse(url).host in YOUTUBE_HOSTS) captureSession()
                 }
             }
         }
@@ -50,14 +52,27 @@ class LoginActivity : Activity() {
         // SAPISID only exists once the account is signed in.
         if (!cookie.contains("SAPISID=")) return
         captured = true
-        CookieManager.getInstance().flush()
         thread(name = "session") {
             val ok = runCatching { YouTubeSession.establish(this, cookie) }.getOrDefault(false)
             runOnUiThread {
+                forgetWebViewData()
                 setResult(if (ok) RESULT_OK else RESULT_CANCELED)
                 finish()
             }
         }
+    }
+
+    /**
+     * The WebView keeps its cookies unencrypted on disk. Once the session has been handed to
+     * [YouTubeSession], which stores it encrypted, that plaintext copy and everything else the
+     * login pages left behind is deleted. This does not sign the account out.
+     */
+    private fun forgetWebViewData() {
+        YouTubeSession.clearWebViewCookies()
+        WebStorage.getInstance().deleteAllData()
+        webView.clearCache(true)
+        webView.clearHistory()
+        webView.clearFormData()
     }
 
     @Deprecated("Deprecated in Java")
@@ -72,5 +87,6 @@ class LoginActivity : Activity() {
 
     private companion object {
         const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fwww.youtube.com%2F"
+        val YOUTUBE_HOSTS = setOf("www.youtube.com", "m.youtube.com")
     }
 }
