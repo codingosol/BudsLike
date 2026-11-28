@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         refresh("재생목록을 불러오는 중…")
         thread(name = "playlists") {
             try {
-                val playlists = InnerTube(session).playlistsFor(ANY_VIDEO_ID)
+                val playlists = InnerTube(session).playlists(ANY_VIDEO_ID)
                 runOnUiThread { showPlaylistDialog(playlists) }
             } catch (e: Exception) {
                 runOnUiThread { showError("재생목록을 불러오지 못함", e) }

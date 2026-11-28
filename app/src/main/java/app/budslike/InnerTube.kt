@@ -18,33 +18,48 @@ class ApiException(val code: Int, message: String) : IOException(message)
  */
 class InnerTube(private val session: YouTubeSession.Session) {
 
-    data class Playlist(val id: String, val title: String, val containsVideo: Boolean)
+    data class Playlist(val id: String, val title: String)
 
     data class Video(val id: String, val title: String, val channel: String = "", val durationMs: Long = 0)
 
-    /** The user's playlists as offered by "Save to playlist", and whether each holds [videoId]. */
-    fun playlistsFor(videoId: String): List<Playlist> {
+    /**
+     * The user's playlists, as offered by the "Save to playlist" dialog. That dialog is always
+     * about some video, so [anyVideoId] can be any public video.
+     */
+    fun playlists(anyVideoId: String): List<Playlist> {
         val json = post(
             "playlist/get_add_to_playlist",
-            JSONObject().put("videoIds", JSONArray().put(videoId)).put("excludeWatchLater", false),
+            JSONObject().put("videoIds", JSONArray().put(anyVideoId)).put("excludeWatchLater", false),
         )
         val playlists = find(json, "playlistAddToOptionRenderer").mapNotNull { (_, option) ->
             val id = option.optString("playlistId").ifEmpty { return@mapNotNull null }
-            Playlist(id, text(option.opt("title")), option.optString("containsSelectedVideos") == "ALL")
+            Playlist(id, text(option.opt("title")))
         }
         if (playlists.isEmpty()) logShape("get_add_to_playlist", json)
         return playlists
     }
 
-    fun addToPlaylist(playlistId: String, videoId: String) {
-        val action = JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", videoId)
+    /**
+     * Adds the video unless the playlist already has it. Returns false if it was already there.
+     *
+     * Without a dedupe option YouTube happily adds the same video twice. With
+     * DROP_DUPLICATE a repeat still reports success but carries no edit result, which is how the
+     * two cases are told apart. (Asking beforehand via "Save to playlist" does not work: right
+     * after an add it still answers that no playlist contains the video.)
+     */
+    fun addToPlaylist(playlistId: String, videoId: String): Boolean {
+        val action = JSONObject()
+            .put("action", "ACTION_ADD_VIDEO")
+            .put("addedVideoId", videoId)
+            .put("dedupeOption", "DEDUPE_OPTION_DROP_DUPLICATE")
         val json = post(
             "browse/edit_playlist",
             JSONObject().put("playlistId", playlistId).put("actions", JSONArray().put(action)),
-            fieldMask = "status",
+            fieldMask = "status,playlistEditResults",
         )
         val status = json.optString("status")
         if (status != "STATUS_SUCCEEDED") throw ApiException(200, "edit_playlist: $status")
+        return json.has("playlistEditResults")
     }
 
     /**

@@ -47,13 +47,11 @@ class PlaylistJobService : JobService() {
                 fail("영상을 특정하지 못함", title)
                 return
             }
-            val alreadyThere = api.playlistsFor(videoId).firstOrNull { it.id == playlistId }?.containsVideo == true
-            if (alreadyThere) {
-                Settings.setLastResult(this, "좋아요 + 재생목록에 이미 있음: $title")
-            } else {
-                api.addToPlaylist(playlistId, videoId)
-                Settings.setLastResult(this, "좋아요 + 재생목록 추가: $title")
-            }
+            val added = api.addToPlaylist(playlistId, videoId)
+            Settings.setLastResult(
+                this,
+                if (added) "좋아요 + 재생목록 추가: $title" else "좋아요 + 재생목록에 이미 있음: $title",
+            )
             Feedback.addedToPlaylist(this)
         } catch (e: ApiException) {
             Log.w(TAG, "playlist add failed", e)
